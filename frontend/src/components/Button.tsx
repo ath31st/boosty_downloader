@@ -1,11 +1,13 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 
 interface ButtonProps {
   children: ReactNode;
   disabled?: boolean;
   className?: string;
   variant?: 'primary' | 'secondary';
-  onClick?: () => void;
+  title?: string;
+  'aria-label'?: string;
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 export function Button({
@@ -13,6 +15,8 @@ export function Button({
   onClick,
   disabled,
   className,
+  title,
+  'aria-label': ariaLabel,
   variant = 'primary',
 }: ButtonProps) {
   const variantClass =
@@ -24,6 +28,8 @@ export function Button({
     <button
       type="button"
       disabled={disabled}
+      title={title}
+      aria-label={ariaLabel}
       onClick={onClick}
       className={`cursor-pointer rounded-lg px-4 py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${variantClass} ${className ?? ''}`}
     >

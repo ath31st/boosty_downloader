@@ -3,16 +3,18 @@ import { DownloadOptionsPanel } from '@/components/DownloadOptionsPanel';
 import { useDownloaded } from '@/hooks/useDownloaded';
 import type { DownloadSession } from '@/hooks/useDownloadingContent';
 import type { Page } from '@/constants/pages';
+import { BASE_URL } from '@/constants/url';
 import { useDownloadedStore } from '@/store/downloaded';
 import {
   STATUS_LABEL,
   type PostSnapshot,
   type PostSyncStatus,
 } from '@/types/downloaded';
-import { openPath } from '@tauri-apps/plugin-opener';
+import { openPath, openUrl } from '@tauri-apps/plugin-opener';
 import {
   Banknote,
   DownloadIcon,
+  ExternalLink,
   FolderOpen,
   RefreshCw,
   Square,
@@ -42,6 +44,27 @@ function blogStatusSummary(posts: PostSnapshot[]): string | null {
     partial > 0 ? `${partial} можно докачать` : null,
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+function blogPageUrl(blog: string): string {
+  return `${BASE_URL}/${encodeURIComponent(blog)}`;
+}
+
+function postPageUrl(blog: string, postId: string): string {
+  return `${BASE_URL}/${encodeURIComponent(blog)}/posts/${encodeURIComponent(postId)}`;
+}
+
+function formatPostDate(createdAt: number): string | null {
+  if (!createdAt) {
+    return null;
+  }
+  return new Date(createdAt * 1000).toLocaleString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function statusClass(status: PostSyncStatus): string {
@@ -133,6 +156,18 @@ export default function DownloadedPage({
               >
                 <summary className="cursor-pointer font-medium">
                   <span>{blog.blog}</span>
+                  <Button
+                    className="ml-2 px-2 py-1 align-middle"
+                    title="Открыть блог"
+                    aria-label="Открыть блог"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      void openUrl(blogPageUrl(blog.blog));
+                    }}
+                  >
+                    <ExternalLink size={16} />
+                  </Button>
                   {statusSummary && (
                     <span className="ml-2 font-normal text-(--warning) text-sm">
                       {statusSummary}
@@ -197,90 +232,113 @@ export default function DownloadedPage({
                   {blog.posts.length === 0 && (
                     <li className="text-(--meta-text) text-sm">Нет постов</li>
                   )}
-                  {blog.posts.map((post) => (
-                    <li
-                      key={post.post_id}
-                      className="flex flex-col gap-2 rounded-md border border-(--border) p-2 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0">
-                        <p className="flex items-center gap-1.5 truncate">
-                          <span className="truncate">{post.title}</span>
-                          {post.is_paid && (
-                            <span title="Платный пост" className="shrink-0">
-                              <Banknote
-                                size={16}
-                                className="text-(--warning)"
-                                aria-hidden
-                              />
-                              <span className="sr-only">Платный пост</span>
+                  {blog.posts.map((post) => {
+                    const postDate = formatPostDate(post.created_at);
+                    return (
+                      <li
+                        key={post.post_id}
+                        className="flex flex-col gap-2 rounded-md border border-(--border) p-2 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1.5 truncate">
+                            <span className="truncate">{post.title}</span>
+                            {post.is_paid && (
+                              <span title="Платный пост" className="shrink-0">
+                                <Banknote
+                                  size={16}
+                                  className="text-(--warning)"
+                                  aria-hidden
+                                />
+                                <span className="sr-only">Платный пост</span>
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-sm">
+                            {postDate && (
+                              <span className="text-(--meta-text)">
+                                {postDate}
+                                {' · '}
+                              </span>
+                            )}
+                            <span className={statusClass(post.status)}>
+                              {STATUS_LABEL[post.status]}
                             </span>
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            className="px-2"
+                            title="Открыть пост"
+                            aria-label="Открыть пост"
+                            onClick={() => {
+                              void openUrl(
+                                postPageUrl(blog.blog, post.post_id),
+                              );
+                            }}
+                          >
+                            <ExternalLink size={16} />
+                          </Button>
+                          {post.status === 'partial' && (
+                            <Button
+                              className="px-2 py-1 text-sm"
+                              disabled={
+                                isDownloading || downloadOptions.length === 0
+                              }
+                              onClick={() =>
+                                downloadPost(blog.blog, post.post_id, false)
+                              }
+                            >
+                              Докачать
+                            </Button>
                           )}
-                        </p>
-                        <p className={`text-sm ${statusClass(post.status)}`}>
-                          {STATUS_LABEL[post.status]}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {post.status === 'partial' && (
-                          <Button
-                            className="px-2 py-1 text-sm"
-                            disabled={
-                              isDownloading || downloadOptions.length === 0
-                            }
-                            onClick={() =>
-                              downloadPost(blog.blog, post.post_id, false)
-                            }
-                          >
-                            Докачать
-                          </Button>
-                        )}
-                        {post.folder_path && (
-                          <Button
-                            className="px-2 py-1 text-sm"
-                            disabled={isDownloading}
-                            onClick={() =>
-                              downloadPost(blog.blog, post.post_id, true)
-                            }
-                          >
-                            Перекачать
-                          </Button>
-                        )}
-                        {post.folder_path && (
-                          <Button
-                            className="px-2"
-                            disabled={isDownloading}
-                            onClick={() => openPath(post.folder_path)}
-                          >
-                            <FolderOpen size={16} />
-                          </Button>
-                        )}
-                        {post.folder_path && (
-                          <Button
-                            className="px-2"
-                            disabled={isDownloading}
-                            onClick={() =>
-                              deletePost(blog.blog, post.post_id, post.title)
-                            }
-                          >
-                            <Trash2 size={16} />
-                          </Button>
-                        )}
-                        {post.status === 'new' && (
-                          <Button
-                            className="px-2 py-1 text-sm"
-                            disabled={
-                              isDownloading || downloadOptions.length === 0
-                            }
-                            onClick={() =>
-                              downloadPost(blog.blog, post.post_id, false)
-                            }
-                          >
-                            Скачать
-                          </Button>
-                        )}
-                      </div>
-                    </li>
-                  ))}
+                          {post.folder_path && (
+                            <Button
+                              className="px-2 py-1 text-sm"
+                              disabled={isDownloading}
+                              onClick={() =>
+                                downloadPost(blog.blog, post.post_id, true)
+                              }
+                            >
+                              Перекачать
+                            </Button>
+                          )}
+                          {post.folder_path && (
+                            <Button
+                              className="px-2"
+                              disabled={isDownloading}
+                              onClick={() => openPath(post.folder_path)}
+                            >
+                              <FolderOpen size={16} />
+                            </Button>
+                          )}
+                          {post.folder_path && (
+                            <Button
+                              className="px-2"
+                              disabled={isDownloading}
+                              onClick={() =>
+                                deletePost(blog.blog, post.post_id, post.title)
+                              }
+                            >
+                              <Trash2 size={16} />
+                            </Button>
+                          )}
+                          {post.status === 'new' && (
+                            <Button
+                              className="px-2 py-1 text-sm"
+                              disabled={
+                                isDownloading || downloadOptions.length === 0
+                              }
+                              onClick={() =>
+                                downloadPost(blog.blog, post.post_id, false)
+                              }
+                            >
+                              Скачать
+                            </Button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </details>
             );
